@@ -1,5 +1,5 @@
 
-const VAPID_PUBLIC_KEY = "BFKuuS8LyfJ9Pgnf2sdI2QYly4d0gJmcZTEzfQrV3xg2DMKflSqp8eV_Mx4tw3jXHnRQV6FchrpsuNnzlToJPTM"
+const VAPID_PUBLIC_KEY = "BDjGgJfzWtOBDP8liSddOhrl0eYrgovs5rSpPD8RX3FDLSq1KJvL85VLI7d8nhFzPQJK3h5pr1hDBVP9KD9gd_A";
 
 function urlBase64ToUint8Array(base64String) {
     const padding = '='.repeat((4 - base64String.length % 4) % 4);
@@ -26,7 +26,19 @@ async function sendNotification(){
 
         const readyRegistration = await navigator.serviceWorker.ready;
 
-        const subscription = await readyRegistration.pushManager.getSubscription();
+        let subscription = await readyRegistration.pushManager.getSubscription();
+
+        if (subscription && Notification.permission === "granted") {
+            const newkey = urlBase64ToUint8Array(VAPID_PUBLIC_KEY);
+            const oldkey = new Uint8Array(subscription.options.applicationServerKey);
+            if (oldkey.join() !== newkey.join()) {
+                await subscription.unsubscribe();
+                subscription = await readyRegistration.pushManager.subscribe({
+                    userVisibleOnly: true,
+                    applicationServerKey: newkey
+                });
+            }
+        }
 
         if (subscription && Notification.permission === "granted") {
             const response = await fetch("/save_subscription", {
