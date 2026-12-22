@@ -492,6 +492,7 @@ def send_notification(user_id, message, title):
         )
         return True
     except WebPushException as ex:
+        app.logger.warning("通知の送信に失敗しました: %s", ex)
         status_code = ex.response.status_code if ex.response else "None"
         if status_code in [404, 410]:
             db.session.delete(notification)
