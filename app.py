@@ -197,7 +197,13 @@ def leave_group(group_id):
 
     group_member = Group_member.query.filter_by(user_id=session['user_id'], group_id=group_id).first()
     if group_member:
+        lest_tasks=Class.query.filter_by(group_id=group_id, is_completed = False).all()
         db.session.delete(group_member)
+        db.session.commit()
+        members = Group_member.query.filter_by(group_id=group_id).count()
+        for task in lest_tasks:
+            if members > 0 and count_remaining_count(task.id, task.group_id)==0:
+                task.is_completed=True
         db.session.commit()
 
         if session.get('group_id') == group_id:
@@ -213,7 +219,6 @@ def acount_open():
 
 @app.route('/acount', methods=['POST'])
 def acount():
-    today = date.today()
     session.clear()
     username = request.form['username'].strip()
     password = request.form['password'].strip()
@@ -347,20 +352,17 @@ def delete_class(id):
     db.session.commit()
 
     if task.group_id is not None:
-        member_count=Group_member.query.filter_by(group_id=task.group_id).count()
-        completion_count=Task_completion.query.join(Group_member, Task_completion.user_id == Group_member.user_id).filter(Task_completion.task_id == id,Group_member.group_id == task.group_id).count()
         member=Group_member.query.filter_by(group_id=task.group_id).all()
         user=User.query.get(user_id)
         for m in member:
             if m.user_id == user.id:
                 continue
             send_notification(m.user_id, f"{user.username}さんが課題を完了しました。", "完了通知")
-            print("通知を送信しました。")
-        if member_count > 0 and completion_count == member_count:
+        remaining_count=count_remaining_count(task.id, task.group_id)
+        if remaining_count==0:
             message = f"グループの全員が課題「{task.class_name}」を完了しました!!"
             task.is_completed = True
         else:
-            remaining_count = member_count - completion_count
             message = f"課題「{task.class_name}」を完了しました! 残り{remaining_count}人が未完了です!"
     else:
         message = f"課題「{task.class_name}」を完了しました!!"
@@ -370,6 +372,11 @@ def delete_class(id):
 
     flash(message)
     return redirect('/list')
+
+def count_remaining_count(task_id, group_id):
+    completions = Task_completion.query.join(Group_member, Task_completion.user_id == Group_member.user_id).filter(task_id == Task_completion.task_id, group_id == Group_member.group_id).count()
+    members = Group_member.query.filter_by(group_id=group_id).count()
+    return members - completions
     
 
 @app.route('/edit/<int:id>', methods=['GET', 'POST'])
@@ -465,12 +472,9 @@ def save_subscription():
 
 
 def send_notification(user_id, message, title):
-    print("受け取ったmessage:", repr(message))
     notification = Push_subscription.query.filter_by(user_id=user_id).first()
     if not notification:
-        print(f"購買情報がありません")
         return False
-    print(f"購買情報が見つかりました")
     subscription_info = {
         "endpoint": notification.endpoint,
         "keys": {
@@ -478,10 +482,7 @@ def send_notification(user_id, message, title):
             "auth": notification.auth
         }
     }
-    print("送信先ユーザーID:", user_id)
-    print("送信先のendpoint:", notification.endpoint[:80])
     try:
-        print("通知を送信中")
         content=json.dumps({"title": str(title), "message": str(message)},ensure_ascii=False)
         webpush(
             subscription_info=subscription_info,
@@ -489,14 +490,11 @@ def send_notification(user_id, message, title):
             vapid_private_key=app.config['VAPID_PRIVATE_KEY'],
             vapid_claims={"sub": "mailto:k.taiga.04.05@gmail.com"}
         )
-        print("通知を送信しました")
         return True
     except WebPushException as ex:
-        print("通知の送信に失敗しました:")
+        app.logger.warning("通知の送信に失敗しました: %s", ex)
         status_code = ex.response.status_code if ex.response else "None"
-        print(f"HTTPステータスコード: {status_code}")
         if status_code in [404, 410]:
-            print("購読情報が無効です。データベースから削除します。")
             db.session.delete(notification)
             db.session.commit()
         return False
